@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AdSense Approval Checker Pro</title>
+<style>
+body { margin:0; font-family:Arial,sans-serif; background:#f5f7fa; color:#2c3e50; }
+.container { max-width:780px; margin:40px auto; padding:25px; background:#fff; border-radius:12px; box-shadow:0 4px 15px rgba(0,0,0,0.1); }
+h1 { text-align:center; margin-bottom:10px; }
+input[type="text"] { width:100%; padding:12px; margin:10px 0 20px; border:1px solid #ccc; border-radius:8px; }
+button { width:100%; padding:12px; background:#3498db; color:white; border:none; border-radius:8px; cursor:pointer; font-size:16px; }
+button:hover { background:#2980b9; }
+#loading { display:none; text-align:center; margin:15px 0; }
+.progress-bar { width:100%; height:10px; background:#eee; border-radius:6px; overflow:hidden; margin-bottom:10px; }
+.progress { height:100%; width:0%; background:#3498db; transition: width 0.4s; }
+#resultBox { display:none; margin-top:25px; }
+.score-circle { width:120px; height:120px; margin:0 auto 15px; position:relative; }
+.score-circle svg { transform:rotate(-90deg); width:120px; height:120px; }
+.score-circle circle { fill:none; stroke-width:12; stroke-linecap:round; }
+.score-circle .bg { stroke:#eee; }
+.score-circle .progress { stroke:#3498db; stroke-dasharray: 380; stroke-dashoffset: 380; transition: stroke-dashoffset 1s ease; }
+.score-circle .percent { position:absolute; width:100%; text-align:center; top:50%; transform:translateY(-50%); font-size:22px; font-weight:700; }
+.check-card { margin-bottom:12px; padding:14px; border-radius:8px; display:flex; justify-content:space-between; font-weight:500; border:1px solid #eee; transition:0.3s; }
+.check-card.passed { background:#eafaf1; border-color:#2ecc71; color:#27ae60; }
+.check-card.warning { background:#fffbe6; border-color:#f1c40f; color:#b7950b; }
+.check-card.failed { background:#fdecea; border-color:#e74c3c; color:#c0392b; }
+.check-card:hover { box-shadow:0 4px 12px rgba(0,0,0,0.05); transform:translateY(-2px); }
+.tips { margin-top:12px; padding:12px; background:#fffbe6; border-left:4px solid #f1c40f; border-radius:6px; color:#b7950b; font-size:14px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>AdSense Approval Checker Pro</h1>
+  <input type="text" id="siteUrl" placeholder="https://example.com">
+  <button onclick="checkSite()">🔎 Check Website</button>
+
+  <div id="loading">
+    <div class="progress-bar"><div class="progress" id="progress"></div></div>
+    <p>⏳ Analyzing your website...</p>
+  </div>
+
+  <div id="resultBox">
+    <div class="score-circle">
+      <svg>
+        <circle class="bg" cx="60" cy="60" r="60"></circle>
+        <circle class="progress" cx="60" cy="60" r="60"></circle>
+      </svg>
+      <div class="percent" id="percent">0%</div>
+    </div>
+    <div id="result"></div>
+    <div id="tipsBox"></div>
+  </div>
+</div>
+
+<script>
+function startProgress(){
+  let bar=document.getElementById("progress"), width=0;
+  bar.style.width="0%";
+  let interval=setInterval(()=>{
+    if(width>=90) clearInterval(interval);
+    else { width+=10; bar.style.width=width+"%"; }
+  },300);
+}
+
+function renderResult(data){
+  let html="", tips=[], score=0;
+
+  const weights = { posts:50, pages:30, domain:10, seo:10, mobile:10 };
+  let totalWeight = Object.values(weights).reduce((a,b)=>a+b,0);
+
+  // Posts
+  let postScore=0;
+  let postCount=data.minimum_articles||0;
+  let posts=data.minimum_words||[];
+  let failedPosts=posts.filter(p=>p.words<600);
+  if(postCount>=30) postScore+=25;
+  if(failedPosts.length===0) postScore+=25;
+  html+=`<div class="check-card ${postCount>=30?'passed':'failed'}"><span>Post Count</span><span>${postCount>=30?'✅ '+postCount:'❌ Only '+postCount}</span></div>`;
+  html+=`<div class="check-card ${failedPosts.length===0?'passed':'failed'}"><span>Post Length</span><span>${failedPosts.length===0?'✅ All ≥600 words':'❌ Short posts: '+failedPosts.map(p=>p.title).join(", ")}</span></div>`;
+  if(postCount<30) tips.push("Add more posts to reach at least 30.");
+  if(failedPosts.length>0) tips.push("Increase content for short posts: "+failedPosts.map(p=>p.title).join(", "));
+  score+=postScore;
+
+  // Pages
+  let pagesScore=0;
+  ['has_about_page','has_contact_page','has_privacy_policy'].forEach(p=>{
+    if(data[p]) pagesScore+=10;
+    html+=`<div class="check-card ${data[p]?'passed':'failed'}"><span>${p.replace(/has_/,'').replace(/_/g,' ')}</span><span>${data[p]?'✅ Present':'❌ Missing'}</span></div>`;
+    if(!data[p]) tips.push(`⚠️ ${p.replace(/has_/,'').replace(/_/g,' ')} page is missing.`);
+  });
+  score+=pagesScore;
+
+  // Domain
+  let domainScore=data.is_com_domain?10:5;
+  html+=`<div class="check-card ${data.is_com_domain?'passed':'warning'}"><span>Domain</span><span>${data.is_com_domain?'✅ .com':'⚠️ Not .com (score reduced)'}</span></div>`;
+  if(!data.is_com_domain) tips.push("⚠️ Using a non-.com domain reduces approval score.");
+  score+=domainScore;
+
+  // SEO
+  let seoScore=0;
+  if(!data.missing_meta_description) seoScore+=5;
+  if(data.h1_present) seoScore+=5;
+  html+=`<div class="check-card ${!data.missing_meta_description?'passed':'failed'}"><span>Meta Description</span><span>${!data.missing_meta_description?'✅ Present':'❌ Missing'}</span></div>`;
+  html+=`<div class="check-card ${data.h1_present?'passed':'failed'}"><span>H1 Tag</span><span>${data.h1_present?'✅ Present':'❌ Missing'}</span></div>`;
+  if(data.missing_meta_description) tips.push("⚠️ Add meta description.");
+  if(!data.h1_present) tips.push("⚠️ Add H1 tag.");
+  score+=seoScore;
+
+  // Mobile
+  let mobileScore=0;
+  if(data.mobile_friendly) mobileScore+=10;
+  html+=`<div class="check-card ${data.mobile_friendly?'passed':'failed'}"><span>Mobile Friendly</span><span>${data.mobile_friendly?'✅ Yes':'❌ No'}</span></div>`;
+  if(!data.mobile_friendly) tips.push("⚠️ Make site responsive.");
+  score+=mobileScore;
+
+  // Render percentage
+  let percentage=Math.round((score/totalWeight)*100);
+  let circle=document.querySelector(".score-circle .progress");
+  circle.style.strokeDashoffset=380-(380*percentage/100);
+  circle.style.stroke=percentage>=80?"#27ae60":percentage>=50?"#f1c40f":"#e74c3c";
+  document.getElementById("percent").innerText=percentage+"%";
+
+  document.getElementById("result").innerHTML=html;
+  document.getElementById("tipsBox").innerHTML=tips.map(t=>`<div class="tips">💡 ${t}</div>`).join("");
+}
+
+async function checkSite(){
+  let url=document.getElementById("siteUrl").value.trim();
+  if(!url){ alert("Enter a valid URL"); return; }
+  document.getElementById("resultBox").style.display="none";
+  document.getElementById("loading").style.display="block";
+  startProgress();
+
+  try{
+    let res=await fetch("/api",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({url})
+    });
+    let data=await res.json();
+    document.getElementById("loading").style.display="none";
+    document.getElementById("resultBox").style.display="block";
+    renderResult(data);
+  } catch(err){
+    document.getElementById("loading").style.display="none";
+    document.getElementById("resultBox").style.display="block";
+    document.getElementById("result").innerHTML="❌ Error: "+err.message;
+  }
+}
+</script>
+</body>
+</html>
